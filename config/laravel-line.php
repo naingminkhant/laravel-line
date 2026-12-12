@@ -1,13 +1,58 @@
 <?php
-/**
- * Created by naingminkhant
- * Date: 27/03/2020
- * Time: 16:33
- * Project: laravel-line
- */
+
+declare(strict_types=1);
 
 return [
-    'client_id'     => env('LINE_CLIENT_ID', 'your line client_id'),
-    'client_secret' => env('LINE_CLIENT_SECRET', 'your line client_secret'),
-    'redirect'      => env('LINE_REDIRECT_URI', 'your line redirect_uri'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | LINE Login channel
+    |--------------------------------------------------------------------------
+    |
+    | The "Channel ID" and "Channel secret" of your LINE Login channel. Find
+    | them in the LINE Developers Console, on the channel's "Basic settings"
+    | tab. Keep the secret out of version control.
+    |
+    */
+
+    'client_id' => env('LINE_CLIENT_ID'),
+
+    'client_secret' => env('LINE_CLIENT_SECRET'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Callback URL
+    |--------------------------------------------------------------------------
+    |
+    | Where LINE sends the user after login. It must match a "Callback URL"
+    | on the channel's "LINE Login" tab exactly.
+    |
+    */
+
+    'redirect' => env('LINE_REDIRECT_URI'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Default scopes
+    |--------------------------------------------------------------------------
+    |
+    | Scopes asked for when authorizationUrl() gets none. "openid" adds an ID
+    | token to the token response. "email" puts the user's email address in
+    | that ID token; the channel needs the email permission for it.
+    |
+    */
+
+    'scopes' => ['profile', 'openid', 'email'],
+
+    /*
+    |--------------------------------------------------------------------------
+    | HTTP timeout
+    |--------------------------------------------------------------------------
+    |
+    | How many seconds to wait for the LINE API before giving up.
+    |
+    */
+
+    'timeout' => env('LINE_TIMEOUT', 10),
+
 ];
