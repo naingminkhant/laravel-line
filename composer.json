@@ -1,12 +1,14 @@
 {
     "name": "arga/laravel-line",
-    "description": "LINE Login (OAuth 2.1 and OpenID Connect) client for Laravel.",
+    "description": "LINE Login (OAuth 2.1 and OpenID Connect) and LINE Messaging API client for Laravel.",
     "keywords": [
         "arga",
         "laravel",
         "laravel-line",
         "line",
+        "line-bot",
         "line-login",
+        "line-messaging-api",
         "oauth2",
         "openid-connect",
         "social-login"
@@ -69,7 +71,8 @@
                 "Arga\\LaravelLine\\LaravelLineServiceProvider"
             ],
             "aliases": {
-                "LaravelLine": "Arga\\LaravelLine\\Facades\\LaravelLine"
+                "LaravelLine": "Arga\\LaravelLine\\Facades\\LaravelLine",
+                "LineMessaging": "Arga\\LaravelLine\\Facades\\LineMessaging"
             }
         }
     }

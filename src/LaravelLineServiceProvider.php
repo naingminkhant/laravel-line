@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Arga\LaravelLine;
 
 use Arga\LaravelLine\Contracts\LineManager;
+use Arga\LaravelLine\Contracts\MessagingManager;
 use Arga\LaravelLine\Enums\Scope;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Contracts\Foundation\Application;
@@ -31,6 +32,17 @@ class LaravelLineServiceProvider extends ServiceProvider
         });
 
         $this->app->alias(LineManager::class, LineService::class);
+
+        $this->app->singleton(MessagingManager::class, static function (Application $app): MessagingService {
+            $config = $app->make(Repository::class);
+
+            return new MessagingService(
+                channelAccessToken: self::string($config->get('laravel-line.messaging.channel_access_token')),
+                timeout: self::timeout($config->get('laravel-line.timeout')),
+            );
+        });
+
+        $this->app->alias(MessagingManager::class, MessagingService::class);
     }
 
     public function boot(): void
