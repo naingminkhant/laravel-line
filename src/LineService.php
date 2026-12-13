@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Arga\LaravelLine;
 
+use Arga\LaravelLine\Concerns\HandlesLineResponses;
 use Arga\LaravelLine\Contracts\LineManager;
 use Arga\LaravelLine\Data\AccessToken;
 use Arga\LaravelLine\Data\IdToken;
@@ -11,14 +12,10 @@ use Arga\LaravelLine\Data\Profile;
 use Arga\LaravelLine\Data\TokenInfo;
 use Arga\LaravelLine\Enums\Scope;
 use Arga\LaravelLine\Exceptions\InvalidConfigurationException;
-use Arga\LaravelLine\Exceptions\LineApiException;
-use Closure;
-use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use InvalidArgumentException;
-use LogicException;
 
 /**
  * LINE Login v2.1 client on top of Laravel's HTTP client, so Http::fake() works in tests.
@@ -28,6 +25,8 @@ use LogicException;
  */
 class LineService implements LineManager
 {
+    use HandlesLineResponses;
+
     public const string AUTHORIZE_URL = 'https://access.line.me/oauth2/v2.1/authorize';
 
     public const string API_URL = 'https://api.line.me';
@@ -120,9 +119,7 @@ class LineService implements LineManager
             'access_token' => $accessToken,
         ]));
 
-        if ($response->failed()) {
-            throw LineApiException::fromResponse($response);
-        }
+        $this->ensureSuccessful($response);
     }
 
     public function verifyIdToken(string $idToken, ?string $nonce = null): IdToken
@@ -194,45 +191,6 @@ class LineService implements LineManager
         }
 
         return $form;
-    }
-
-    /**
-     * @template TData
-     *
-     * @param  Closure(array<array-key, mixed>): TData  $factory
-     * @return TData
-     *
-     * @throws LineApiException
-     */
-    private function parse(Response $response, Closure $factory): mixed
-    {
-        if ($response->failed()) {
-            throw LineApiException::fromResponse($response);
-        }
-
-        $data = $response->json();
-
-        if (! is_array($data)) {
-            throw LineApiException::unexpectedResponse($response);
-        }
-
-        try {
-            return $factory($data);
-        } catch (InvalidArgumentException $e) {
-            throw LineApiException::unexpectedResponse($response, $e);
-        }
-    }
-
-    /**
-     * Laravel's client returns a promise only in async mode, which this class never turns on.
-     */
-    private function sent(Response|PromiseInterface $response): Response
-    {
-        if ($response instanceof PromiseInterface) {
-            throw new LogicException('LINE API requests must be synchronous. Do not call async() in http().');
-        }
-
-        return $response;
     }
 
     private function clientId(): string

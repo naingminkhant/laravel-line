@@ -14,7 +14,7 @@ final class InvalidConfigurationException extends InvalidArgumentException imple
     public static function missing(string $key, string $env): self
     {
         return new self(sprintf(
-            'The LINE Login setting [laravel-line.%s] is empty. Set %s in your .env file.',
+            'The LINE setting [laravel-line.%s] is empty. Set %s in your .env file.',
             $key,
             $env,
         ));

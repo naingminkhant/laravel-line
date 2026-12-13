@@ -46,6 +46,21 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Messaging API
+    |--------------------------------------------------------------------------
+    |
+    | The channel access token of your Messaging API channel. This is a
+    | different channel from LINE Login. Issue a long-lived token on the
+    | channel's "Messaging API" tab in the LINE Developers Console.
+    |
+    */
+
+    'messaging' => [
+        'channel_access_token' => env('LINE_CHANNEL_ACCESS_TOKEN'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | HTTP timeout
     |--------------------------------------------------------------------------
     |
