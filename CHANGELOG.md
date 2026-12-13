@@ -4,6 +4,28 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - Unreleased
+
+The LINE Login API of 2.0 is unchanged. This version adds the Messaging API client.
+
+### Added
+
+- LINE Messaging API client, with the `LineMessaging` facade (auto-discovered alias) and the `Arga\LaravelLine\Contracts\MessagingManager` contract. It needs a Messaging API channel, not the LINE Login channel.
+- `reply()`, `push()`, `multicast()` and `broadcast()`, which return a `SendResult`. Each takes 1 to 5 messages, and `multicast()` takes up to 500 user IDs. They also take `notificationDisabled`.
+- `showLoadingAnimation()` and `markAsRead()`.
+- `getQuota()`, which returns a `MessageQuota`, and `getQuotaConsumption()`, which returns a `QuotaConsumption`.
+- `retryKey()`, which makes a new UUID v4. `push()`, `multicast()` and `broadcast()` take a `retryKey`.
+- A retry key that LINE has already accepted counts as success. `SendResult::wasAlreadyAccepted()` is `true` and `acceptedRequestId` is the ID of the earlier request.
+- Message classes `TextMessage` and `StickerMessage`, with quote token support. Plain LINE message arrays work too.
+- Result classes `SendResult`, `SentMessage`, `MessageQuota` and `QuotaConsumption`, and the `QuotaType` enum. Each result class has `toArray()`.
+- `LineApiException::$details`, the list of problems from LINE's error body.
+- The `messaging.channel_access_token` config key and the `LINE_CHANNEL_ACCESS_TOKEN` env variable. The `timeout` setting applies to both clients.
+
+### Changed
+
+- The message of `LineApiException` now lists the details that LINE sends.
+- The Composer description and keywords now mention the Messaging API.
+
 ## [2.0.0] - Unreleased
 
 ### Added
@@ -48,5 +70,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Initial release.
 
+[2.1.0]: https://github.com/naingminkhant/laravel-line/compare/2.0.0...2.1.0
 [2.0.0]: https://github.com/naingminkhant/laravel-line/compare/1.0.0...2.0.0
 [1.0.0]: https://github.com/naingminkhant/laravel-line/releases/tag/1.0.0
