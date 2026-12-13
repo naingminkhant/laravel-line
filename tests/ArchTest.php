@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Arga\LaravelLine\Exceptions\LineException;
+use Arga\LaravelLine\Messages\Message;
 
 arch('uses strict types')
     ->expect('Arga\LaravelLine')
@@ -16,6 +17,12 @@ arch('data objects are final and readonly')
     ->expect('Arga\LaravelLine\Data')
     ->classes->toBeFinal()
     ->classes->toBeReadonly();
+
+arch('messages are final and readonly and implement Message')
+    ->expect('Arga\LaravelLine\Messages')
+    ->classes->toBeFinal()
+    ->classes->toBeReadonly()
+    ->classes->toImplement(Message::class);
 
 arch('exceptions implement LineException')
     ->expect('Arga\LaravelLine\Exceptions')

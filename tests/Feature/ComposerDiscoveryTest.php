@@ -23,7 +23,7 @@ it('lists existing service providers', function () {
 });
 
 it('lists existing facade aliases', function () {
-    expect($this->laravel['aliases'])->toHaveKey('LaravelLine');
+    expect($this->laravel['aliases'])->toHaveKeys(['LaravelLine', 'LineMessaging']);
 
     foreach ($this->laravel['aliases'] as $facade) {
         expect(class_exists($facade))->toBeTrue()
