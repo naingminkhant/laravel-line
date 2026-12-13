@@ -4,6 +4,27 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] - Unreleased
+
+The 2.1 APIs are unchanged. This version adds webhooks.
+
+### Added
+
+- The `VerifyLineWebhookSignature` middleware, with the `line.signature` alias. It checks the `X-Line-Signature` header against the raw body. A missing header gives `400`, a wrong one gives `401`.
+- `LineWebhookController`, which fires the events and always answers LINE with `200`. It adds the signature middleware itself.
+- The `Route::lineWebhook()` macro. It registers a `POST` route to the controller and returns the route.
+- `WebhookHandler`, which turns a decoded webhook body into Laravel events. You can use it in your own controller or a queued job.
+- `SignatureValidator`, with `sign()` and `isValid()`. Use `sign()` to sign requests in your tests.
+- The events `LineWebhookReceived` (every event), `LineMessageReceived`, `LineFollowEvent`, `LineUnfollowEvent`, `LinePostbackEvent`, `LineJoinEvent` and `LineLeaveEvent`.
+- The `Source` class (`type`, `userId`, `groupId`, `roomId`, `id()`, `isUser()`, `isGroup()`, `isRoom()`), the place an event came from.
+- `InvalidSignatureException`, an HTTP exception (`400` or `401`) that implements `LineException`.
+- The `webhook.channel_secret` config key and the `LINE_CHANNEL_SECRET` env variable. A missing secret throws `InvalidConfigurationException`.
+
+### Changed
+
+- The package now requires `illuminate/routing`.
+- The Composer description and keywords now mention webhooks.
+
 ## [2.1.0] - 2026-12-13
 
 The LINE Login API of 2.0 is unchanged. This version adds the Messaging API client.
@@ -70,6 +91,7 @@ The LINE Login API of 2.0 is unchanged. This version adds the Messaging API clie
 
 Initial release.
 
+[2.2.0]: https://github.com/naingminkhant/laravel-line/compare/2.1.0...2.2.0
 [2.1.0]: https://github.com/naingminkhant/laravel-line/compare/2.0.0...2.1.0
 [2.0.0]: https://github.com/naingminkhant/laravel-line/compare/1.0.0...2.0.0
 [1.0.0]: https://github.com/naingminkhant/laravel-line/releases/tag/1.0.0
