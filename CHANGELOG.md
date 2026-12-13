@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.1.0] - Unreleased
+## [2.1.0] - 2026-12-13
 
 The LINE Login API of 2.0 is unchanged. This version adds the Messaging API client.
 
@@ -26,7 +26,7 @@ The LINE Login API of 2.0 is unchanged. This version adds the Messaging API clie
 - The message of `LineApiException` now lists the details that LINE sends.
 - The Composer description and keywords now mention the Messaging API.
 
-## [2.0.0] - Unreleased
+## [2.0.0] - 2026-12-13
 
 ### Added
 
