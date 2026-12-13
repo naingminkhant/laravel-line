@@ -61,6 +61,22 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Webhook
+    |--------------------------------------------------------------------------
+    |
+    | The "Channel secret" of your Messaging API channel, from the channel's
+    | "Basic settings" tab. It is not the LINE Login channel secret. Every
+    | webhook request is checked against it, so only LINE can call your
+    | webhook route. Without it, every webhook request is refused.
+    |
+    */
+
+    'webhook' => [
+        'channel_secret' => env('LINE_CHANNEL_SECRET'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | HTTP timeout
     |--------------------------------------------------------------------------
     |

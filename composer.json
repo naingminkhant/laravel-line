@@ -1,6 +1,6 @@
 {
     "name": "arga/laravel-line",
-    "description": "LINE Login (OAuth 2.1 and OpenID Connect) and LINE Messaging API client for Laravel.",
+    "description": "LINE Login (OAuth 2.1 and OpenID Connect), LINE Messaging API and LINE webhooks for Laravel.",
     "keywords": [
         "arga",
         "laravel",
@@ -9,9 +9,11 @@
         "line-bot",
         "line-login",
         "line-messaging-api",
+        "line-webhook",
         "oauth2",
         "openid-connect",
-        "social-login"
+        "social-login",
+        "webhook"
     ],
     "homepage": "https://github.com/naingminkhant/laravel-line",
     "type": "library",
@@ -31,6 +33,7 @@
         "php": "^8.3",
         "illuminate/contracts": "^12.0|^13.0",
         "illuminate/http": "^12.0|^13.0",
+        "illuminate/routing": "^12.0|^13.0",
         "illuminate/support": "^12.0|^13.0"
     },
     "require-dev": {

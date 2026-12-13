@@ -7,8 +7,14 @@ namespace Arga\LaravelLine;
 use Arga\LaravelLine\Contracts\LineManager;
 use Arga\LaravelLine\Contracts\MessagingManager;
 use Arga\LaravelLine\Enums\Scope;
+use Arga\LaravelLine\Http\Controllers\LineWebhookController;
+use Arga\LaravelLine\Http\Middleware\VerifyLineWebhookSignature;
+use Arga\LaravelLine\Webhook\SignatureValidator;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Routing\Route;
+use Illuminate\Routing\Router;
+use Illuminate\Support\Facades\Route as RouteFacade;
 use Illuminate\Support\ServiceProvider;
 
 class LaravelLineServiceProvider extends ServiceProvider
@@ -43,6 +49,12 @@ class LaravelLineServiceProvider extends ServiceProvider
         });
 
         $this->app->alias(MessagingManager::class, MessagingService::class);
+
+        $this->app->singleton(SignatureValidator::class, static function (Application $app): SignatureValidator {
+            return new SignatureValidator(
+                channelSecret: self::string($app->make(Repository::class)->get('laravel-line.webhook.channel_secret')),
+            );
+        });
     }
 
     public function boot(): void
@@ -52,6 +64,14 @@ class LaravelLineServiceProvider extends ServiceProvider
                 self::CONFIG_FILE => $this->app->configPath('laravel-line.php'),
             ], 'laravel-line-config');
         }
+
+        $this->app->make(Router::class)->aliasMiddleware('line.signature', VerifyLineWebhookSignature::class);
+
+        // Route::lineWebhook('line/webhook') registers the webhook route. The controller checks the signature itself.
+        // Not a static closure: the router binds macros to itself.
+        Router::macro('lineWebhook', function (string $uri = 'line/webhook'): Route {
+            return RouteFacade::post($uri, LineWebhookController::class);
+        });
     }
 
     /**

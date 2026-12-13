@@ -1,6 +1,6 @@
 # Laravel LINE
 
-A LINE Login v2.1 (OAuth 2.1 and OpenID Connect) and LINE Messaging API client for Laravel.
+A LINE Login v2.1 (OAuth 2.1 and OpenID Connect) and LINE Messaging API client for Laravel. It also receives LINE webhooks.
 
 [![Latest Version on Packagist](https://img.shields.io/packagist/v/arga/laravel-line.svg?style=flat-square)](https://packagist.org/packages/arga/laravel-line)
 [![Tests](https://img.shields.io/github/actions/workflow/status/naingminkhant/laravel-line/tests.yml?branch=master&label=tests&style=flat-square)](https://github.com/naingminkhant/laravel-line/actions/workflows/tests.yml)
@@ -25,14 +25,20 @@ With the Messaging API you can:
 - show a loading animation and mark messages as read,
 - check your monthly message quota.
 
-The Messaging API part does not receive webhooks. See [What is not included](#what-is-not-included).
+With webhooks you can:
+
+- check the signature of each request from LINE,
+- get Laravel events for messages, new friends, blocks, postbacks and group joins and leaves,
+- listen to every other event type with one catch-all event.
+
+See [Webhooks](#webhooks).
 
 ## Requirements
 
 - PHP 8.3 or higher
 - Laravel 12 or 13
 - A LINE Login channel, for LINE Login (create one in the [LINE Developers Console](https://developers.line.biz/console/))
-- A Messaging API channel, for the Messaging API. This is a separate channel. The LINE Login channel does not work for messaging.
+- A Messaging API channel, for the Messaging API and webhooks. This is a separate channel. The LINE Login channel does not work for messaging or webhooks.
 
 ## Installation
 
@@ -57,6 +63,7 @@ LINE_CLIENT_ID=your-channel-id
 LINE_CLIENT_SECRET=your-channel-secret
 LINE_REDIRECT_URI=https://example.com/auth/line/callback
 LINE_CHANNEL_ACCESS_TOKEN=your-channel-access-token
+LINE_CHANNEL_SECRET=your-messaging-api-channel-secret
 ```
 
 | Variable | Description |
@@ -65,13 +72,14 @@ LINE_CHANNEL_ACCESS_TOKEN=your-channel-access-token
 | `LINE_CLIENT_SECRET` | The Channel secret. Find it on the channel's "Basic settings" tab. Keep it out of version control. |
 | `LINE_REDIRECT_URI` | Where LINE sends the user after login. It must match a "Callback URL" on the channel's "LINE Login" tab exactly. |
 | `LINE_CHANNEL_ACCESS_TOKEN` | The channel access token of your Messaging API channel. Only needed for messaging. Keep it out of version control. See [Setup](#setup). |
+| `LINE_CHANNEL_SECRET` | The channel secret of your Messaging API channel. Find it on the channel's "Basic settings" tab. Only needed for webhooks. It is not the same as `LINE_CLIENT_SECRET`. Keep it out of version control. See [Webhooks](#webhooks). |
 | `LINE_TIMEOUT` | Optional. How many seconds to wait for LINE. The default is 10. It applies to LINE Login and the Messaging API. |
 
 The config file also has a `scopes` key. These scopes are used when you do not pass any. The default is `profile`, `openid` and `email`.
 
 The `email` scope needs the email permission on your channel.
 
-If you published the config file for version 2.0, you do not need to publish it again. Laravel adds the new `messaging` key by itself. You can also publish the file again with `--force` to see the new key.
+If you published the config file before, you do not need to publish it again. Laravel adds the new `messaging` and `webhook` keys by itself. You can also publish the file again with `--force` to see them.
 
 ## LINE Login
 
@@ -391,7 +399,11 @@ class OrderShippedNotifier
 
 ### What is not included
 
-This package does not receive webhooks. It does not check the webhook signature and it does not parse events. Your own route does that. LINE gives the reply token, the quote token and the mark-as-read token in the events it sends to your webhook URL.
+There are message classes only for text and stickers. For images, videos, Flex messages and the other types, use a plain LINE message array.
+
+Other Messaging API endpoints are not included, such as user profiles, rich menus, or downloading the images and files that users send.
+
+The reply token, the quote token and the mark-as-read token come in the events that LINE sends to your webhook. See [Webhooks](#webhooks).
 
 ### Sending messages
 
@@ -688,6 +700,338 @@ LineMessaging::shouldReceive('push')
     ->once()
     ->andReturn(new SendResult(requestId: 'request-id'));
 ```
+
+## Webhooks
+
+When something happens in a chat, LINE sends an HTTP POST to your webhook URL. This is how you get messages from users, new friends, postbacks and more.
+
+The package gives you a route that does three things:
+
+- A middleware checks the `X-Line-Signature` header. It is the Base64 HMAC-SHA256 of the raw request body, made with the channel secret of your Messaging API channel. The middleware compares it with `hash_equals()`.
+- A controller turns each LINE event into Laravel events.
+- LINE always gets a `200` answer.
+
+You write listeners for the events.
+
+### Setup
+
+Webhooks use the same Messaging API channel as the Messaging API. It is not the LINE Login channel.
+
+1. In the [LINE Developers Console](https://developers.line.biz/console/), open your Messaging API channel and go to the "Basic settings" tab. Copy the "Channel secret".
+2. Put it in your `.env` file:
+
+```dotenv
+LINE_CHANNEL_SECRET=your-messaging-api-channel-secret
+```
+
+3. Add the route (see [Routes](#routes)).
+4. Go to the "Messaging API" tab. Set the "Webhook URL", for example `https://example.com/api/line/webhook`, and turn on "Use webhook".
+5. Press "Verify". LINE sends an empty list of events. Your app must answer `200`.
+
+The secret is read from `laravel-line.webhook.channel_secret`. If you published the config file before version 2.2, you do not need to publish it again. `webhook` is a new top-level key, so Laravel adds the default by itself.
+
+### Routes
+
+Put the route in `routes/api.php`. There is no CSRF check there. If your app has no `routes/api.php` (Laravel 11 and later), run `php artisan install:api` to create it.
+
+```php
+use Illuminate\Support\Facades\Route;
+
+Route::lineWebhook('line/webhook');
+```
+
+This is a `POST /api/line/webhook` route. The macro returns the route, so you can chain on it:
+
+```php
+Route::lineWebhook('line/webhook')->name('line.webhook');
+```
+
+You can also use the controller yourself. It is the same route:
+
+```php
+use Arga\LaravelLine\Http\Controllers\LineWebhookController;
+use Illuminate\Support\Facades\Route;
+
+Route::post('line/webhook', LineWebhookController::class);
+```
+
+Both are safe. The controller adds the signature middleware itself, so a route to it is always checked.
+
+If you put the route in `routes/web.php`, leave its URI out of the CSRF check in `bootstrap/app.php`:
+
+```php
+->withMiddleware(function (Middleware $middleware): void {
+    $middleware->validateCsrfTokens(except: ['line/webhook']);
+})
+```
+
+#### Your own controller
+
+If you want to handle the request yourself, use the `line.signature` middleware and call `WebhookHandler`:
+
+```php
+use Illuminate\Support\Facades\Route;
+
+Route::post('line/webhook', MyWebhookController::class)->middleware('line.signature');
+```
+
+```php
+use Arga\LaravelLine\Webhook\WebhookHandler;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+
+class MyWebhookController
+{
+    public function __invoke(Request $request, WebhookHandler $handler): Response
+    {
+        $payload = json_decode($request->getContent(), true);
+
+        $handler->handle(is_array($payload) ? $payload : []);
+
+        return new Response(status: 200);
+    }
+}
+```
+
+`WebhookHandler::handle()` takes the decoded body. It fires the events. It never throws. You can also call it from a queued job.
+
+### Events
+
+The events are in `Arga\LaravelLine\Events`. For each LINE event, `LineWebhookReceived` fires first. Then the typed event fires, if the type has one.
+
+| Event | When | Own properties |
+| --- | --- | --- |
+| `LineWebhookReceived` | Every event, of any type. It is the only event for types such as `unsend`, `memberJoined` and `beacon`. | `type`, `source` (can be `null`), `replyToken` |
+| `LineMessageReceived` | A user sent a message. | `source`, `replyToken`, `messageId`, `messageType`, `text`, `quoteToken`, `markAsReadToken`, `message` |
+| `LineFollowEvent` | A user added the bot as a friend, or unblocked it. | `source`, `replyToken`, `isUnblocked` |
+| `LineUnfollowEvent` | A user blocked the bot. There is no reply token. | `source` |
+| `LinePostbackEvent` | A user tapped a postback action, such as a button or a date picker. | `source`, `replyToken`, `data`, `params` |
+| `LineJoinEvent` | The bot joined a group or a multi-person chat. | `source`, `replyToken` |
+| `LineLeaveEvent` | The bot left a group or a multi-person chat. There is no reply token. | `source` |
+
+Every event also has these properties:
+
+| Property | Description |
+| --- | --- |
+| `timestamp` | When the event happened, in milliseconds. |
+| `mode` | `active`, or `standby` when another module handles the chat. |
+| `webhookEventId` | LINE's unique ID for the event. It stays the same when LINE sends the event again. |
+| `isRedelivery` | `true` when LINE sent this event before. |
+| `destination` | The user ID of the bot that got the webhook. |
+| `payload` | The event as LINE sent it, as an array. |
+
+For a message, `messageType` is `text`, `image`, `video`, `audio`, `file`, `location` or `sticker`. `text` is only set for text messages. `message` is the raw message array. Use it for fields such as `stickerId` or `fileName`.
+
+For a postback, `data` is a string such as `action=buy&itemId=123`. `params` has the `date`, `time` or `datetime` of a date picker, or `newRichMenuAliasId` and `status` of a rich menu switch.
+
+#### Source
+
+`source` is a `Arga\LaravelLine\Data\Source`. It tells you where the event came from:
+
+| Member | Description |
+| --- | --- |
+| `type` | `user`, `group` or `room`. |
+| `userId`, `groupId`, `roomId` | The IDs. Missing ones are `null`. |
+| `id()` | The group ID, the room ID or the user ID, in that order. This is the ID to push to. |
+| `isUser()`, `isGroup()`, `isRoom()` | Check the type. |
+
+In a group or a room, LINE sends `userId` only for message events, and only for users who agreed to share their profile.
+
+### Listeners
+
+Laravel finds listeners in `app/Listeners` by the type of the `handle()` argument (event discovery). You can also register a listener yourself, for example in `AppServiceProvider::boot()`:
+
+```php
+use App\Listeners\ReplyToLineMessage;
+use Arga\LaravelLine\Events\LineMessageReceived;
+use Illuminate\Support\Facades\Event;
+
+Event::listen(LineMessageReceived::class, ReplyToLineMessage::class);
+```
+
+#### Reply to a message
+
+This listener quotes the text it got. It is queued, so LINE gets its answer fast.
+
+```php
+namespace App\Listeners;
+
+use Arga\LaravelLine\Events\LineMessageReceived;
+use Arga\LaravelLine\Facades\LineMessaging;
+use Arga\LaravelLine\Messages\TextMessage;
+use Illuminate\Contracts\Queue\ShouldQueue;
+
+class ReplyToLineMessage implements ShouldQueue
+{
+    public function handle(LineMessageReceived $event): void
+    {
+        // There is no reply token in standby mode.
+        if ($event->replyToken === null || $event->messageType !== 'text') {
+            return;
+        }
+
+        if ($event->markAsReadToken !== null) {
+            LineMessaging::markAsRead($event->markAsReadToken);
+        }
+
+        LineMessaging::reply($event->replyToken, [
+            new TextMessage('You said: '.$event->text, quoteToken: $event->quoteToken),
+        ]);
+    }
+}
+```
+
+#### Welcome a new friend
+
+```php
+namespace App\Listeners;
+
+use Arga\LaravelLine\Events\LineFollowEvent;
+use Arga\LaravelLine\Facades\LineMessaging;
+use Arga\LaravelLine\Messages\TextMessage;
+use Illuminate\Contracts\Queue\ShouldQueue;
+
+class WelcomeLineFriend implements ShouldQueue
+{
+    public function handle(LineFollowEvent $event): void
+    {
+        if ($event->replyToken === null) {
+            return;
+        }
+
+        LineMessaging::reply($event->replyToken, [
+            new TextMessage($event->isUnblocked ? 'Welcome back!' : 'Thanks for adding us!'),
+        ]);
+    }
+}
+```
+
+#### Handle a postback
+
+```php
+namespace App\Listeners;
+
+use Arga\LaravelLine\Events\LinePostbackEvent;
+
+class HandleLinePostback
+{
+    public function handle(LinePostbackEvent $event): void
+    {
+        parse_str($event->data, $data); // ['action' => 'buy', 'itemId' => '123']
+
+        $datetime = $event->params['datetime'] ?? null; // From a date picker.
+
+        // ...
+    }
+}
+```
+
+#### Skip duplicates
+
+LINE can send the same event twice. A redelivered event has the same `webhookEventId`, and `isRedelivery` is `true`. Check the ID at the start of the listener that does the work:
+
+```php
+use Illuminate\Support\Facades\Cache;
+
+public function handle(LineMessageReceived $event): void
+{
+    $key = 'line-reply:'.$event->webhookEventId;
+
+    // add() returns false when the key is already there: this event was handled before.
+    if (! Cache::add($key, true, now()->addDay())) {
+        return;
+    }
+
+    try {
+        // ... do the work.
+    } catch (Throwable $e) {
+        Cache::forget($key); // So that a retry of this listener runs again.
+
+        throw $e;
+    }
+}
+```
+
+If two listeners act on the same event, give each its own key prefix. Otherwise the second one sees the first one's key and skips the event.
+
+### Answering fast
+
+LINE wants a quick `200`. Put slow work in queued listeners (`implements ShouldQueue`).
+
+A reply token expires about one minute after the event. LINE says not to rely on the exact time. Keep a queue worker running. Or send with `LineMessaging::push($event->source->id(), [...])`, which needs no reply token.
+
+In standby mode, `replyToken` is `null`, and your bot should not send messages.
+
+Some more points:
+
+- LINE always gets `200`. If a listener throws, the error goes to your exception handler and is logged. The other events still run. LINE's optional "webhook redelivery" does not send those events again. Queued listeners retry on their own.
+- Events can arrive out of order. Use `timestamp` if the order matters.
+
+### Webhook errors
+
+| Status | When |
+| --- | --- |
+| `400` | The `X-Line-Signature` header is missing. |
+| `401` | The signature does not match the body. |
+| `500` | `LINE_CHANNEL_SECRET` is not set. Every webhook is refused until you set it. |
+
+The `400` and `401` answers are an `InvalidSignatureException`. It is an HTTP exception, so Laravel does not log it. The `500` is an `InvalidConfigurationException`, which Laravel logs. Both implement `LineException`.
+
+### Testing webhooks
+
+The signature is made from the exact body string. Sign the same string that you send. Do not decode and encode it again.
+
+```php
+use Arga\LaravelLine\Events\LineMessageReceived;
+use Arga\LaravelLine\Webhook\SignatureValidator;
+use Illuminate\Support\Facades\Event;
+
+Event::fake([LineMessageReceived::class]);
+
+$body = json_encode([
+    'destination' => 'U1234567890',
+    'events' => [[
+        'type' => 'message',
+        'mode' => 'active',
+        'timestamp' => 1700000000000,
+        'webhookEventId' => '01H000000000000000000000',
+        'deliveryContext' => ['isRedelivery' => false],
+        'source' => ['type' => 'user', 'userId' => 'U123'],
+        'replyToken' => 'reply-token',
+        'message' => ['id' => '1', 'type' => 'text', 'text' => 'Hello'],
+    ]],
+], JSON_THROW_ON_ERROR);
+
+$signature = app(SignatureValidator::class)->sign($body);
+
+$this->call('POST', '/api/line/webhook', server: [
+    'CONTENT_TYPE' => 'application/json',
+    'HTTP_X_LINE_SIGNATURE' => $signature,
+], content: $body)->assertOk();
+
+Event::assertDispatched(LineMessageReceived::class, fn ($event) => $event->text === 'Hello');
+```
+
+Set `laravel-line.webhook.channel_secret` in your test, or `LINE_CHANNEL_SECRET` in `phpunit.xml`.
+
+To test a listener, build the event and call the listener:
+
+```php
+use App\Listeners\ReplyToLineMessage;
+use Arga\LaravelLine\Data\Source;
+use Arga\LaravelLine\Events\LineMessageReceived;
+use Arga\LaravelLine\Facades\LineMessaging;
+
+LineMessaging::shouldReceive('reply')->once();
+
+(new ReplyToLineMessage)->handle(new LineMessageReceived(
+    source: new Source('user', 'U123'),
+    replyToken: 'reply-token',
+    text: 'Hello',
+));
+```
+
+`Http::fake()` works too, as shown in [Testing the Messaging API](#testing-the-messaging-api).
 
 ## Upgrading from 1.x
 

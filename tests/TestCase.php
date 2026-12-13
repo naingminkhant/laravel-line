@@ -20,6 +20,8 @@ abstract class TestCase extends Orchestra
 
     public const string CHANNEL_ACCESS_TOKEN = 'test-channel-access-token';
 
+    public const string CHANNEL_SECRET = 'test-messaging-channel-secret';
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -47,5 +49,6 @@ abstract class TestCase extends Orchestra
         $app['config']->set('laravel-line.client_secret', self::CLIENT_SECRET);
         $app['config']->set('laravel-line.redirect', self::REDIRECT_URI);
         $app['config']->set('laravel-line.messaging.channel_access_token', self::CHANNEL_ACCESS_TOKEN);
+        $app['config']->set('laravel-line.webhook.channel_secret', self::CHANNEL_SECRET);
     }
 }

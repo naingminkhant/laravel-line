@@ -18,6 +18,20 @@ arch('data objects are final and readonly')
     ->classes->toBeFinal()
     ->classes->toBeReadonly();
 
+arch('webhook events are final and readonly')
+    ->expect('Arga\LaravelLine\Events')
+    ->classes->toBeFinal()
+    ->classes->toBeReadonly();
+
+arch('webhook classes are final and readonly')
+    ->expect('Arga\LaravelLine\Webhook')
+    ->classes->toBeFinal()
+    ->classes->toBeReadonly();
+
+arch('http classes are final')
+    ->expect('Arga\LaravelLine\Http')
+    ->classes->toBeFinal();
+
 arch('messages are final and readonly and implement Message')
     ->expect('Arga\LaravelLine\Messages')
     ->classes->toBeFinal()
