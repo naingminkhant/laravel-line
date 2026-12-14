@@ -4,6 +4,25 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0] - Unreleased
+
+The 2.2 APIs are unchanged. This version adds message builders and a notification channel.
+
+### Added
+
+- `ImageMessage` and `FlexMessage`. `ImageMessage::make()` takes HTTPS URLs and uses the original image as the preview by default. `FlexMessage::make()` takes an alt text and a bubble or carousel, as an array or a JSON string, for example from LINE's Flex Message Simulator.
+- `QuickReply`, with `make()` and `addAction()`. It holds up to 13 buttons, and each button can have an icon. Every message class has a `quickReply()` method.
+- The quick reply actions `MessageAction`, `UriAction`, `PostbackAction` and `DatetimePickerAction`, in `Arga\LaravelLine\Messages\Actions`.
+- `TextMessage::make()` and `StickerMessage::make()`, with `quoteToken()` and `quickReply()`. Both messages are immutable: each method returns a new message. `quoteToken()` accepts `null`.
+- A new optional `quickReply` constructor parameter on `TextMessage` and `StickerMessage`. The 2.x constructors still work.
+- The `line` notification channel, `LineChannel`. It sends a Laravel notification as LINE messages. The notification's `toLine()` returns the messages, and `routeNotificationForLine()` or `Notification::route('line', ...)` sets the recipient. A string is sent with push, an array of user IDs with multicast.
+- `LineNotificationMessage`, with `to()`, `notificationDisabled()` and `retryKey()`. Without a key, `retryKey()` uses the notification's ID, so a retried queued notification is not sent twice.
+
+### Changed
+
+- The package now requires `illuminate/notifications`.
+- The Composer description and keywords now mention notifications.
+
 ## [2.2.0] - 2026-12-13
 
 The 2.1 APIs are unchanged. This version adds webhooks.
@@ -91,6 +110,7 @@ The LINE Login API of 2.0 is unchanged. This version adds the Messaging API clie
 
 Initial release.
 
+[2.3.0]: https://github.com/naingminkhant/laravel-line/compare/2.2.0...2.3.0
 [2.2.0]: https://github.com/naingminkhant/laravel-line/compare/2.1.0...2.2.0
 [2.1.0]: https://github.com/naingminkhant/laravel-line/compare/2.0.0...2.1.0
 [2.0.0]: https://github.com/naingminkhant/laravel-line/compare/1.0.0...2.0.0

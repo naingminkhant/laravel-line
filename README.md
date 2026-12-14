@@ -1,6 +1,6 @@
 # Laravel LINE
 
-A LINE Login v2.1 (OAuth 2.1 and OpenID Connect) and LINE Messaging API client for Laravel. It also receives LINE webhooks.
+A LINE Login v2.1 (OAuth 2.1 and OpenID Connect) and LINE Messaging API client for Laravel. It also receives LINE webhooks and sends Laravel notifications as LINE messages.
 
 [![Latest Version on Packagist](https://img.shields.io/packagist/v/arga/laravel-line.svg?style=flat-square)](https://packagist.org/packages/arga/laravel-line)
 [![Tests](https://img.shields.io/github/actions/workflow/status/naingminkhant/laravel-line/tests.yml?branch=master&label=tests&style=flat-square)](https://github.com/naingminkhant/laravel-line/actions/workflows/tests.yml)
@@ -20,7 +20,8 @@ It works for web login. It also works for checking the tokens that a mobile app 
 With the Messaging API you can:
 
 - reply to messages, push messages to users and groups, send to many users at once, and broadcast,
-- send text, stickers and any other LINE message type,
+- build text, sticker, image and Flex messages with fluent classes, and add quick reply buttons,
+- send any other LINE message type as a plain array,
 - retry a send safely, so a user never gets the same message twice,
 - show a loading animation and mark messages as read,
 - check your monthly message quota.
@@ -32,6 +33,13 @@ With webhooks you can:
 - listen to every other event type with one catch-all event.
 
 See [Webhooks](#webhooks).
+
+With notifications you can:
+
+- send a Laravel notification to a LINE user, group or room with the `line` channel,
+- queue it and retry it without sending it twice.
+
+See [Notifications](#notifications). LINE Notify ended in March 2025. This channel uses the Messaging API instead.
 
 ## Requirements
 
@@ -392,14 +400,14 @@ class OrderShippedNotifier
 
     public function notify(string $lineUserId): void
     {
-        $this->messaging->push($lineUserId, [new TextMessage('Your order has shipped.')]);
+        $this->messaging->push($lineUserId, [TextMessage::make('Your order has shipped.')]);
     }
 }
 ```
 
 ### What is not included
 
-There are message classes only for text and stickers. For images, videos, Flex messages and the other types, use a plain LINE message array.
+There are message classes for text, stickers, images and Flex messages. Videos, audio, locations, template messages and imagemap messages are not included. For these, use a plain LINE message array.
 
 Other Messaging API endpoints are not included, such as user profiles, rich menus, or downloading the images and files that users send.
 
@@ -407,7 +415,7 @@ The reply token, the quote token and the mark-as-read token come in the events t
 
 ### Sending messages
 
-Every method that sends messages takes 1 to 5 messages. Each one is a `TextMessage` or a `StickerMessage` (in `Arga\LaravelLine\Messages`), or a plain LINE message array.
+Every method that sends messages takes 1 to 5 messages. Each one is a message object from `Arga\LaravelLine\Messages` (`TextMessage`, `StickerMessage`, `ImageMessage` or `FlexMessage`), or a plain LINE message array.
 
 #### Reply
 
@@ -486,52 +494,155 @@ LineMessaging::push($userId, [new TextMessage('Your report is ready.')], notific
 
 ### Messages
 
-`TextMessage` and `StickerMessage` are the message classes that the package has:
+The package has four message classes. They are in `Arga\LaravelLine\Messages`. Build each one with `make()`:
 
 ```php
+use Arga\LaravelLine\Messages\FlexMessage;
+use Arga\LaravelLine\Messages\ImageMessage;
 use Arga\LaravelLine\Messages\StickerMessage;
 use Arga\LaravelLine\Messages\TextMessage;
 
-new TextMessage('Hello');
-new StickerMessage(packageId: '446', stickerId: '1988');
+TextMessage::make('Hello');
+StickerMessage::make('446', '1988');
+ImageMessage::make('https://example.com/photo.jpg', 'https://example.com/photo-preview.jpg');
+FlexMessage::make('Your order shipped', $bubble);
 ```
 
-`TextMessage` throws `InvalidArgumentException` for an empty text. `StickerMessage` throws it for an empty package ID or sticker ID. [LINE's sticker list](https://developers.line.biz/en/docs/messaging-api/sticker-list/) has the IDs.
+A text message cannot be empty. A sticker message needs a package ID and a sticker ID. [LINE's sticker list](https://developers.line.biz/en/docs/messaging-api/sticker-list/) has the IDs.
 
-For any other type (image, flex, template and so on), pass a plain array in the format of the [LINE message objects](https://developers.line.biz/en/reference/messaging-api/#message-objects). It needs a `type`:
+An image message takes two HTTPS URLs. The preview URL is optional. If you leave it out, the original image is used as the preview. LINE needs JPEG or PNG. The original can be 10 MB at most, and the preview 1 MB at most.
+
+A Flex message is a layout that you design. Give it an alt text and the contents. The alt text is 1 to 1500 characters. LINE shows it in notifications and where Flex cannot be shown. The contents is a bubble or a carousel, as an array or as a JSON string. You can copy the JSON from LINE's [Flex Message Simulator](https://developers.line.biz/flex-simulator/). Pass only the container, which is the `contents` part. Do not pass a whole `{"type": "flex", ...}` message.
+
+```php
+$json = <<<'JSON'
+{
+  "type": "bubble",
+  "body": {
+    "type": "box",
+    "layout": "vertical",
+    "contents": [
+      {"type": "text", "text": "Your order has shipped.", "weight": "bold"}
+    ]
+  }
+}
+JSON;
+
+FlexMessage::make('Your order has shipped', $json);
+```
+
+Wrong values throw `InvalidArgumentException` before any request is sent. Some examples are an empty text, an `http://` image URL and JSON that is not valid.
+
+The old way still works. You can also use the constructors, for example `new TextMessage('Hi', quoteToken: $token)`.
+
+#### Messages do not change
+
+A message never changes. Each method returns a new message. So this does nothing:
+
+```php
+$message = TextMessage::make('Hello');
+$message->quoteToken($token); // The new message is thrown away.
+```
+
+Keep the new message, or chain the calls:
+
+```php
+$message = $message->quoteToken($token);
+
+$message = TextMessage::make('Hello')->quoteToken($token)->quickReply($quickReply);
+```
+
+#### Other message types
+
+For any other type (video, audio, location, template and so on), pass a plain array in the format of the [LINE message objects](https://developers.line.biz/en/reference/messaging-api/#message-objects). It needs a `type`. You can mix arrays and message objects in one request:
 
 ```php
 LineMessaging::push($userId, [
-    new TextMessage('Look at this photo.'),
+    TextMessage::make('Look at this photo.'),
     [
-        'type' => 'image',
-        'originalContentUrl' => 'https://example.com/photo.jpg',
-        'previewImageUrl' => 'https://example.com/photo-preview.jpg',
+        'type' => 'video',
+        'originalContentUrl' => 'https://example.com/clip.mp4',
+        'previewImageUrl' => 'https://example.com/clip-preview.jpg',
     ],
 ]);
 ```
 
 #### Quote replies
 
-To quote an earlier message, pass its quote token to `TextMessage` or `StickerMessage`:
+To quote an earlier message, pass its quote token to `TextMessage` or `StickerMessage`. For example, in a `LineMessageReceived` listener (see [Webhooks](#webhooks)):
 
 ```php
-LineMessaging::reply($event['replyToken'], [
-    new TextMessage('Thank you for your question.', quoteToken: $event['message']['quoteToken']),
+LineMessaging::reply($event->replyToken, [
+    TextMessage::make('Thank you for your question.')->quoteToken($event->quoteToken),
 ]);
 ```
 
+`quoteToken()` accepts `null`, so you can pass `$event->quoteToken` as it is. Not every message type has a quote token.
+
 You get a quote token in two ways:
 
-- A message that a user sent: the webhook event has it in `message.quoteToken`.
+- A message that a user sent: `LineMessageReceived::$quoteToken` (in LINE's webhook JSON, `message.quoteToken`).
 - A message that you sent: `SendResult::$sentMessages[...]->quoteToken`. Only `reply()` and `push()` list the sent messages.
 
 ```php
-$result = LineMessaging::push($userId, [new TextMessage('Your order has shipped.')]);
+$result = LineMessaging::push($userId, [TextMessage::make('Your order has shipped.')]);
 
 LineMessaging::push($userId, [
-    new TextMessage('It will arrive tomorrow.', quoteToken: $result->sentMessages[0]->quoteToken),
+    TextMessage::make('It will arrive tomorrow.')->quoteToken($result->sentMessages[0]->quoteToken),
 ]);
+```
+
+### Quick replies
+
+Quick reply buttons show at the bottom of the chat, under a message. Every message class has a `quickReply()` method. Build the buttons with `QuickReply`:
+
+```php
+use Arga\LaravelLine\Messages\Actions\MessageAction;
+use Arga\LaravelLine\Messages\Actions\UriAction;
+use Arga\LaravelLine\Messages\QuickReply;
+use Arga\LaravelLine\Messages\TextMessage;
+
+$quickReply = QuickReply::make()
+    ->addAction(MessageAction::make('Yes'))
+    ->addAction(MessageAction::make('No'))
+    ->addAction(UriAction::make('Help', 'https://example.com/help'));
+
+LineMessaging::reply($replyToken, [
+    TextMessage::make('Do you want to continue?')->quickReply($quickReply),
+]);
+```
+
+`addAction()` returns a new `QuickReply`, like the message methods. Keep what it returns.
+
+A quick reply has up to 13 buttons. A label is 1 to 20 characters. The second argument of `addAction()` is an optional icon. It is an HTTPS URL of a square PNG, 1 MB at most. A quick reply with no buttons, a 14th button or a long label throws `InvalidArgumentException`.
+
+If a request has several messages, LINE shows the quick reply of the last one. The buttons disappear after the user taps one.
+
+The actions are in `Arga\LaravelLine\Messages\Actions`:
+
+| Action | What it does |
+| --- | --- |
+| `MessageAction::make('Yes')` | The user sends a text message. The text is the label. For another text, use `make('Yes', 'yes please')`. |
+| `UriAction::make('Open', 'https://example.com')` | Opens a URI. It can start with `http`, `https`, `line` or `tel`. |
+| `PostbackAction::make('Buy', 'action=buy&itemId=123')` | Sends a postback to your webhook. You get a `LinePostbackEvent`. Add `->displayText('Buy it')` to show a message in the chat. |
+| `DatetimePickerAction::make('Pick a date', 'action=book', DatetimePickerAction::DATE)` | The user picks a date, a time or both. The modes are `DATE`, `TIME` and `DATETIME`. The value comes in `LinePostbackEvent::$params`. |
+
+A date picker can have a first, a smallest and a biggest value. Use `initial()`, `min()` and `max()`. Each takes a string in LINE's format or a `DateTimeInterface`:
+
+```php
+use Arga\LaravelLine\Messages\Actions\DatetimePickerAction;
+
+DatetimePickerAction::make('Pick a date', 'action=book', DatetimePickerAction::DATE)
+    ->min(now())
+    ->max(now()->addMonth());
+```
+
+LINE has no time zones here. Give the values in the time zone you mean.
+
+For the other quick reply actions (`camera`, `cameraRoll` and `location`), pass a plain array:
+
+```php
+$quickReply->addAction(['type' => 'camera', 'label' => 'Camera']);
 ```
 
 ### Retry keys
@@ -687,7 +798,7 @@ Http::fake([
     'api.line.me/v2/bot/*' => Http::response(['sentMessages' => [['id' => '1234567890', 'quoteToken' => 'token']]]),
 ]);
 
-$result = LineMessaging::push('U1234567890', [new TextMessage('Hello')]);
+$result = LineMessaging::push('U1234567890', [TextMessage::make('Hello')]);
 ```
 
 Or replace the facade:
@@ -1032,6 +1143,195 @@ LineMessaging::shouldReceive('reply')->once();
 ```
 
 `Http::fake()` works too, as shown in [Testing the Messaging API](#testing-the-messaging-api).
+
+## Notifications
+
+You can send a Laravel notification as a LINE message. The package has a `line` notification channel for this. It uses the Messaging API. LINE Notify ended in March 2025, so this is the way to notify LINE users now.
+
+### Setup
+
+You need a Messaging API channel and `LINE_CHANNEL_ACCESS_TOKEN`. See [Setup](#setup) of the Messaging API. The user must have added your bot as a friend.
+
+User IDs belong to a provider. A user ID from LINE Login (`Profile::$userId`) works only if the LINE Login channel and the Messaging API channel are under the same provider. Group IDs and room IDs work too.
+
+### A notification
+
+Add `'line'` to `via()` and write a `toLine()` method. You can also use `LineChannel::class` in `via()`.
+
+```php
+namespace App\Notifications;
+
+use App\Models\Order;
+use Arga\LaravelLine\Messages\Actions\UriAction;
+use Arga\LaravelLine\Messages\QuickReply;
+use Arga\LaravelLine\Messages\TextMessage;
+use Arga\LaravelLine\Notifications\LineNotificationMessage;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Notifications\Notification;
+
+class OrderShipped extends Notification implements ShouldQueue
+{
+    use Queueable;
+
+    public int $tries = 3;
+
+    public function __construct(private readonly Order $order) {}
+
+    /**
+     * @return array<int, string>
+     */
+    public function via(object $notifiable): array
+    {
+        return ['line'];
+    }
+
+    public function toLine(object $notifiable): LineNotificationMessage
+    {
+        $quickReply = QuickReply::make()
+            ->addAction(UriAction::make('Track order', $this->order->trackingUrl()));
+
+        return LineNotificationMessage::make(
+            TextMessage::make("Your order #{$this->order->id} has shipped.")->quickReply($quickReply),
+        )->retryKey();
+    }
+}
+```
+
+You can return a Flex message in the same way:
+
+```php
+use Arga\LaravelLine\Messages\FlexMessage;
+
+public function toLine(object $notifiable): LineNotificationMessage
+{
+    return LineNotificationMessage::make(
+        FlexMessage::make("Order #{$this->order->id} shipped", $this->bubble()),
+    )->retryKey();
+}
+```
+
+Send it as usual:
+
+```php
+$user->notify(new OrderShipped($order));
+```
+
+### Routing
+
+The channel needs to know who gets the message. Add a `routeNotificationForLine()` method to your notifiable model. It is the same idea as Laravel's other channels.
+
+Return a user ID, a group ID or a room ID, and the message is sent with `push()`:
+
+```php
+class User extends Authenticatable
+{
+    use Notifiable;
+
+    public function routeNotificationForLine(Notification $notification): ?string
+    {
+        return $this->line_user_id; // null for users without LINE: nothing is sent to them.
+    }
+}
+```
+
+Return an array of user IDs, and the message is sent with `multicast()`. That is up to 500 IDs. Blank values and repeated values are dropped:
+
+```php
+public function routeNotificationForLine(Notification $notification): array
+{
+    return $this->lineUserIds();
+}
+```
+
+To send to an ID without a model, use an on-demand notification:
+
+```php
+use Illuminate\Support\Facades\Notification;
+
+Notification::route('line', 'U1234567890abcdef')->notify(new OrderShipped($order));
+```
+
+If there is no recipient (`null` or empty), nothing is sent and there is no error. The mail channel works the same way.
+
+### What toLine() can return
+
+| Return value | What is sent |
+| --- | --- |
+| A message object, such as `TextMessage` | That message. |
+| A list of messages | Those messages. A list can mix objects and arrays. |
+| A plain LINE message array | That message. |
+| A string | A text message. |
+| A `LineNotificationMessage` | Its messages, with its options. |
+| `null` | Nothing. |
+
+### Options
+
+`LineNotificationMessage::make()` takes the messages. You can also add one with `message()`. Unlike the message classes, this object changes when you call a method, like Laravel's `MailMessage`. Each method changes it and returns it.
+
+```php
+LineNotificationMessage::make(TextMessage::make('Your order has shipped.'))
+    ->to('U1234567890abcdef')
+    ->notificationDisabled()
+    ->retryKey();
+```
+
+| Method | What it does |
+| --- | --- |
+| `to($idOrIds)` | Sends to this recipient. It replaces the route of the notifiable. Give one ID (push) or an array of user IDs (multicast). |
+| `notificationDisabled()` | Sends without a push sound on the user's phone. |
+| `retryKey()` | Sends a retry key, so a retry does not send the message twice. Without an argument it uses the ID of the notification. `retryKey($uuid)` uses your own key. |
+
+Laravel gives each notification a UUID. A queued notification (one that implements `ShouldQueue`) keeps its ID when it is retried. So a retry after a timeout does not send the message again. LINE keeps a retry key for 24 hours. See [Retry keys](#retry-keys).
+
+A notification can have 1 to 5 messages. These messages count against your monthly quota. You can check it with `LineMessaging::getQuota()`.
+
+### Errors and retries
+
+When LINE refuses a request, the channel throws `LineApiException`. The channel does not catch it. So a queued notification is retried by the queue. Use `$tries` and `backoff()` on the notification as usual.
+
+Wrong messages throw `InvalidArgumentException`. A notification without a `toLine()` method throws `LogicException`.
+
+The channel returns the `SendResult`. Laravel gives it to the `NotificationSent` event as `$event->response`. You can use it to log the request ID:
+
+```php
+use Arga\LaravelLine\Data\SendResult;
+use Illuminate\Notifications\Events\NotificationSent;
+use Illuminate\Support\Facades\Event;
+
+Event::listen(function (NotificationSent $event) {
+    if ($event->response instanceof SendResult) {
+        logger()->info('LINE message sent', ['request_id' => $event->response->requestId]);
+    }
+});
+```
+
+### Testing notifications
+
+Use `Notification::fake()` to check that the notification was sent on the `line` channel:
+
+```php
+use App\Notifications\OrderShipped;
+use Illuminate\Support\Facades\Notification;
+
+Notification::fake();
+
+$user->notify(new OrderShipped($order));
+
+Notification::assertSentTo(
+    $user,
+    OrderShipped::class,
+    fn ($notification, $channels) => in_array('line', $channels),
+);
+```
+
+To check the messages, call `toLine()` in the test:
+
+```php
+$message = (new OrderShipped($order))->toLine($user);
+```
+
+To check the request that goes to LINE, use `Http::fake()`, as shown in [Testing the Messaging API](#testing-the-messaging-api).
 
 ## Upgrading from 1.x
 

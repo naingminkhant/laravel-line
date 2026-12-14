@@ -9,9 +9,12 @@ use Arga\LaravelLine\Contracts\MessagingManager;
 use Arga\LaravelLine\Enums\Scope;
 use Arga\LaravelLine\Http\Controllers\LineWebhookController;
 use Arga\LaravelLine\Http\Middleware\VerifyLineWebhookSignature;
+use Arga\LaravelLine\Notifications\LineChannel;
 use Arga\LaravelLine\Webhook\SignatureValidator;
 use Illuminate\Contracts\Config\Repository;
+use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Notifications\ChannelManager;
 use Illuminate\Routing\Route;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\Route as RouteFacade;
@@ -54,6 +57,12 @@ class LaravelLineServiceProvider extends ServiceProvider
             return new SignatureValidator(
                 channelSecret: self::string($app->make(Repository::class)->get('laravel-line.webhook.channel_secret')),
             );
+        });
+
+        // The "line" notification channel. via() can also return LineChannel::class, which works without this.
+        $this->callAfterResolving(ChannelManager::class, static function (ChannelManager $channels): void {
+            // Not a static closure: the manager binds it to itself.
+            $channels->extend('line', fn (Container $app): LineChannel => $app->make(LineChannel::class));
         });
     }
 
