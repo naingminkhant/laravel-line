@@ -10,6 +10,9 @@ use Illuminate\Support\Arr;
 /**
  * A user's LINE profile.
  *
+ * LINE Login's profile() returns it, and so do the Messaging API's getProfile(), getGroupMemberProfile() and
+ * getRoomMemberProfile(). Group and room member profiles have no status message or language.
+ *
  * @implements Arrayable<string, string>
  */
 final readonly class Profile implements Arrayable
@@ -19,12 +22,15 @@ final readonly class Profile implements Arrayable
      * @param  string  $displayName  The user's display name.
      * @param  string|null  $pictureUrl  Profile image URL. Null when the user has no image.
      * @param  string|null  $statusMessage  Status message. Null when the user has none.
+     * @param  string|null  $language  The user's language, as a BCP 47 tag such as "en". Only the Messaging API's
+     *                                 getProfile() returns it, and only after the user agreed to LINE's privacy policy.
      */
     public function __construct(
         public string $userId,
         public string $displayName,
         public ?string $pictureUrl = null,
         public ?string $statusMessage = null,
+        public ?string $language = null,
     ) {}
 
     /**
@@ -39,6 +45,7 @@ final readonly class Profile implements Arrayable
             displayName: Arr::string($data, 'displayName'),
             pictureUrl: isset($data['pictureUrl']) ? Arr::string($data, 'pictureUrl') : null,
             statusMessage: isset($data['statusMessage']) ? Arr::string($data, 'statusMessage') : null,
+            language: isset($data['language']) ? Arr::string($data, 'language') : null,
         );
     }
 
@@ -60,6 +67,10 @@ final readonly class Profile implements Arrayable
 
         if ($this->statusMessage !== null) {
             $data['statusMessage'] = $this->statusMessage;
+        }
+
+        if ($this->language !== null) {
+            $data['language'] = $this->language;
         }
 
         return $data;

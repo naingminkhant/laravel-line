@@ -24,6 +24,9 @@ With the Messaging API you can:
 - send any other LINE message type as a plain array,
 - retry a send safely, so a user never gets the same message twice,
 - show a loading animation and mark messages as read,
+- get the profile of a user, or the name and icon of a group,
+- create rich menus, upload their images, and show them to everyone or to one user,
+- use short-lived stateless channel access tokens instead of a long-lived one,
 - check your monthly message quota.
 
 With webhooks you can:
@@ -80,14 +83,16 @@ LINE_CHANNEL_SECRET=your-messaging-api-channel-secret
 | `LINE_CLIENT_SECRET` | The Channel secret. Find it on the channel's "Basic settings" tab. Keep it out of version control. |
 | `LINE_REDIRECT_URI` | Where LINE sends the user after login. It must match a "Callback URL" on the channel's "LINE Login" tab exactly. |
 | `LINE_CHANNEL_ACCESS_TOKEN` | The channel access token of your Messaging API channel. Only needed for messaging. Keep it out of version control. See [Setup](#setup). |
-| `LINE_CHANNEL_SECRET` | The channel secret of your Messaging API channel. Find it on the channel's "Basic settings" tab. Only needed for webhooks. It is not the same as `LINE_CLIENT_SECRET`. Keep it out of version control. See [Webhooks](#webhooks). |
+| `LINE_CHANNEL_SECRET` | The channel secret of your Messaging API channel. Find it on the channel's "Basic settings" tab. Needed for webhooks, and for the stateless auth mode. It is not the same as `LINE_CLIENT_SECRET`. Keep it out of version control. See [Webhooks](#webhooks). |
+| `LINE_MESSAGING_AUTH_MODE` | Optional. `static` (the default) or `stateless`. See [Stateless channel access tokens](#stateless-channel-access-tokens). |
+| `LINE_CHANNEL_ID` | The channel ID of your Messaging API channel. Find it on the channel's "Basic settings" tab. Only needed for the stateless auth mode. |
 | `LINE_TIMEOUT` | Optional. How many seconds to wait for LINE. The default is 10. It applies to LINE Login and the Messaging API. |
 
 The config file also has a `scopes` key. These scopes are used when you do not pass any. The default is `profile`, `openid` and `email`.
 
 The `email` scope needs the email permission on your channel.
 
-If you published the config file before, you do not need to publish it again. Laravel adds the new `messaging` and `webhook` keys by itself. You can also publish the file again with `--force` to see them.
+If you published the config file before, you do not need to publish it again. Laravel adds the new `messaging` and `webhook` keys by itself. You can also publish the file again with `--force` to see them. One exception: Laravel merges only the top level. A config file published before 2.4 has no `auth_mode`, `channel_id` or `channel_secret` inside `messaging`. See [Stateless channel access tokens](#stateless-channel-access-tokens).
 
 ## LINE Login
 
@@ -110,7 +115,7 @@ The result classes are in `Arga\LaravelLine\Data`. Their properties are:
 - `AccessToken`: `accessToken`, `tokenType`, `expiresIn`, `refreshToken`, `scopes`, `idToken`
 - `TokenInfo`: `clientId`, `expiresIn`, `scopes`
 - `IdToken`: `issuer`, `userId`, `audience`, `expiresAt`, `issuedAt`, `authTime`, `nonce`, `amr`, `name`, `picture`, `email`
-- `Profile`: `userId`, `displayName`, `pictureUrl`, `statusMessage`
+- `Profile`: `userId`, `displayName`, `pictureUrl`, `statusMessage`, `language`. LINE Login does not send `language`, so it is `null` here.
 
 LINE never lists `email` in the `scopes` of a token, even when the user agreed to share the email. Get the email from the ID token.
 
@@ -374,6 +379,16 @@ LINE_CHANNEL_ACCESS_TOKEN=your-channel-access-token
 
 The token is read from `laravel-line.messaging.channel_access_token`. The `timeout` setting is used for both clients. If the token is empty, every call throws `InvalidConfigurationException`.
 
+This is the `static` auth mode, and it is the default. You can also let the package issue short-lived tokens for you. Use the `stateless` mode, and put the channel ID and the channel secret in your `.env` file. You do not need `LINE_CHANNEL_ACCESS_TOKEN` then:
+
+```dotenv
+LINE_MESSAGING_AUTH_MODE=stateless
+LINE_CHANNEL_ID=your-messaging-api-channel-id
+LINE_CHANNEL_SECRET=your-messaging-api-channel-secret
+```
+
+See [Stateless channel access tokens](#stateless-channel-access-tokens).
+
 You can use the `LineMessaging` facade, or inject `Arga\LaravelLine\Contracts\MessagingManager`. Both give you the same methods:
 
 | Method | Returns |
@@ -387,6 +402,21 @@ You can use the `LineMessaging` facade, or inject `Arga\LaravelLine\Contracts\Me
 | `getQuota()` | `MessageQuota` |
 | `getQuotaConsumption()` | `QuotaConsumption` |
 | `retryKey()` | `string` |
+| `getProfile(string $userId)` | `Profile` |
+| `getGroupSummary(string $groupId)` | `GroupSummary` |
+| `getGroupMemberProfile(string $groupId, string $userId)` | `Profile` |
+| `getRoomMemberProfile(string $roomId, string $userId)` | `Profile` |
+| `createRichMenu(array $richMenu)` | `string` (the rich menu ID) |
+| `uploadRichMenuImage(string $richMenuId, string $imageContents, string $contentType = 'image/png')` | `void` |
+| `getRichMenuList()` | `list<RichMenu>` |
+| `getRichMenu(string $richMenuId)` | `RichMenu` |
+| `deleteRichMenu(string $richMenuId)` | `void` |
+| `setDefaultRichMenu(string $richMenuId)` | `void` |
+| `getDefaultRichMenuId()` | `?string` |
+| `cancelDefaultRichMenu()` | `void` |
+| `linkRichMenuToUser(string $userId, string $richMenuId)` | `void` |
+| `unlinkRichMenuFromUser(string $userId)` | `void` |
+| `issueStatelessChannelAccessToken(?string $clientId = null, ?string $clientSecret = null)` | `StatelessAccessToken` |
 
 With dependency injection:
 
@@ -409,7 +439,11 @@ class OrderShippedNotifier
 
 There are message classes for text, stickers, images and Flex messages. Videos, audio, locations, template messages and imagemap messages are not included. For these, use a plain LINE message array.
 
-Other Messaging API endpoints are not included, such as user profiles, rich menus, or downloading the images and files that users send.
+Other Messaging API endpoints are not included. Some examples:
+
+- rich menu aliases, getting the rich menu ID of a user, linking or unlinking many users at once, rich menu batch control, validating a rich menu, and downloading a rich menu image,
+- lists and counts of the member IDs of a group or a room, and leaving a group or a room,
+- downloading the images and files that users send.
 
 The reply token, the quote token and the mark-as-read token come in the events that LINE sends to your webhook. See [Webhooks](#webhooks).
 
@@ -645,6 +679,237 @@ For the other quick reply actions (`camera`, `cameraRoll` and `location`), pass 
 $quickReply->addAction(['type' => 'camera', 'label' => 'Camera']);
 ```
 
+### Profiles
+
+`getProfile()` gets the profile of a user. It works for users who added your LINE Official Account as a friend, or who sent it a message, unless they blocked it. Use the user ID from a webhook event:
+
+```php
+use Arga\LaravelLine\Facades\LineMessaging;
+
+$profile = LineMessaging::getProfile('U1234567890abcdef');
+
+$profile->userId;
+$profile->displayName;
+$profile->pictureUrl;    // can be null
+$profile->statusMessage; // can be null
+$profile->language;      // for example "en". Can be null.
+```
+
+`Profile` is the same class that LINE Login's `profile()` returns. `language` is set only by `getProfile()`.
+
+In a webhook listener, use the user ID of the event's source:
+
+```php
+namespace App\Listeners;
+
+use Arga\LaravelLine\Events\LineFollowEvent;
+use Arga\LaravelLine\Facades\LineMessaging;
+
+class SaveLineFriend
+{
+    public function handle(LineFollowEvent $event): void
+    {
+        if ($event->source->userId === null) {
+            return;
+        }
+
+        $profile = LineMessaging::getProfile($event->source->userId);
+
+        // Save $profile->displayName and $profile->pictureUrl.
+    }
+}
+```
+
+LINE answers 404 when the user is not a friend, blocked your account, did not agree to share the profile, or the ID does not exist. The package throws `LineApiException` with status 404:
+
+```php
+use Arga\LaravelLine\Exceptions\LineApiException;
+
+try {
+    $profile = LineMessaging::getProfile($userId);
+} catch (LineApiException $e) {
+    if ($e->status === 404) {
+        // No profile for this user.
+        return;
+    }
+
+    throw $e;
+}
+```
+
+For a group, get its name and icon with `getGroupSummary()`:
+
+```php
+$group = LineMessaging::getGroupSummary($groupId);
+
+$group->groupId;
+$group->groupName;
+$group->pictureUrl; // can be null
+```
+
+To get the profile of a member of a group or a multi-person chat, use `getGroupMemberProfile()` or `getRoomMemberProfile()`. They return a `Profile` too, but without `statusMessage` and `language`:
+
+```php
+$member = LineMessaging::getGroupMemberProfile($groupId, $userId);
+
+$member = LineMessaging::getRoomMemberProfile($roomId, $userId);
+```
+
+An empty ID throws `InvalidArgumentException`. IDs are URL-encoded for you.
+
+### Rich menus
+
+A rich menu is a menu of tap areas that shows at the bottom of a chat. You create it, upload its image, and then show it to everyone or to one user.
+
+```php
+use Arga\LaravelLine\Facades\LineMessaging;
+
+// 1. Create the rich menu. You get its ID.
+$richMenuId = LineMessaging::createRichMenu([
+    'size' => ['width' => 2500, 'height' => 843],
+    'selected' => true,
+    'name' => 'Main menu',
+    'chatBarText' => 'Menu',
+    'areas' => [
+        [
+            'bounds' => ['x' => 0, 'y' => 0, 'width' => 1250, 'height' => 843],
+            'action' => ['type' => 'message', 'label' => 'Menu', 'text' => 'menu'],
+        ],
+        [
+            'bounds' => ['x' => 1250, 'y' => 0, 'width' => 1250, 'height' => 843],
+            'action' => ['type' => 'uri', 'label' => 'Website', 'uri' => 'https://example.com'],
+        ],
+    ],
+]);
+
+// 2. Upload the image. A rich menu needs one before you can use it.
+LineMessaging::uploadRichMenuImage(
+    $richMenuId,
+    file_get_contents(resource_path('line/main-menu.png')),
+    'image/png',
+);
+
+// 3. Show it to every user who has no rich menu of their own.
+LineMessaging::setDefaultRichMenu($richMenuId);
+```
+
+The array is LINE's [rich menu object](https://developers.line.biz/en/reference/messaging-api/#rich-menu-object). The package does not check it. LINE does. If LINE refuses it, you get a `LineApiException` with status 400 and `details`. These are LINE's main limits:
+
+- `name` is up to 300 characters, and `chatBarText` is up to 14.
+- `areas` has up to 20 areas. Each has `bounds` (`x`, `y`, `width`, `height`) and an `action`.
+
+You can read the image from a disk with `Storage` too:
+
+```php
+use Illuminate\Support\Facades\Storage;
+
+LineMessaging::uploadRichMenuImage($richMenuId, Storage::get('line/main-menu.jpg'), 'image/jpeg');
+```
+
+LINE's image rules:
+
+- JPEG or PNG. Only `image/png` and `image/jpeg` are accepted. Any other type throws `InvalidArgumentException`.
+- 800 to 2500 pixels wide, and at least 250 pixels high.
+- The width divided by the height is at least 1.45.
+- 1 MB at most.
+
+A rich menu takes one image, and you cannot replace it. To change the image, create a new rich menu, and delete the old one. The upload goes to `https://api-data.line.me`.
+
+A rich menu needs an image before it can be the default or be linked to a user.
+
+#### Show a rich menu to one user
+
+A rich menu that you link to a user wins over the default one:
+
+```php
+LineMessaging::linkRichMenuToUser($userId, $richMenuId);
+
+LineMessaging::unlinkRichMenuFromUser($userId);
+```
+
+After `unlinkRichMenuFromUser()`, the user sees the default rich menu, if there is one.
+
+#### List, get and delete
+
+```php
+foreach (LineMessaging::getRichMenuList() as $richMenu) {
+    $richMenu->richMenuId;
+    $richMenu->name;
+}
+
+$richMenu = LineMessaging::getRichMenu($richMenuId);
+
+LineMessaging::deleteRichMenu($richMenuId);
+```
+
+The list has only the rich menus that were created with the Messaging API. A `RichMenu` has `richMenuId`, `width`, `height`, `selected`, `name`, `chatBarText` and `areas`. `areas` is a list of arrays, as LINE sends them. `toArray()` gives LINE's own shape, with `size` as a nested array.
+
+A missing rich menu is a `LineApiException` with status 404.
+
+#### The default rich menu
+
+```php
+$id = LineMessaging::getDefaultRichMenuId(); // null when no default is set
+
+if ($id === null) {
+    // No default rich menu.
+}
+
+LineMessaging::cancelDefaultRichMenu();
+```
+
+If another channel set the default, for example LINE Official Account Manager, LINE answers 403 and `getDefaultRichMenuId()` throws `LineApiException`.
+
+### Stateless channel access tokens
+
+A stateless channel access token is a token that LINE makes from your channel ID and channel secret. It is valid for 15 minutes. LINE does not limit how many you issue, and you cannot revoke one. You do not need to keep a long-lived token in your `.env` file.
+
+To use them for every Messaging API call, turn on the `stateless` auth mode:
+
+```dotenv
+LINE_MESSAGING_AUTH_MODE=stateless
+LINE_CHANNEL_ID=your-messaging-api-channel-id
+LINE_CHANNEL_SECRET=your-messaging-api-channel-secret
+```
+
+`LINE_CHANNEL_ACCESS_TOKEN` is not needed in this mode. If `messaging.channel_secret` is empty, `webhook.channel_secret` is used. An unknown `auth_mode` throws `InvalidConfigurationException`.
+
+If you published the config file before 2.4, add the three keys to its `messaging` array:
+
+```php
+'messaging' => [
+    'channel_access_token' => env('LINE_CHANNEL_ACCESS_TOKEN'),
+    'auth_mode' => env('LINE_MESSAGING_AUTH_MODE', 'static'),
+    'channel_id' => env('LINE_CHANNEL_ID'),
+    'channel_secret' => env('LINE_CHANNEL_SECRET'),
+],
+```
+
+Without `auth_mode`, the client stays in the `static` mode.
+
+How it works:
+
+- The client issues a token when it needs one. It keeps the token in your app's default cache store, under the key `laravel-line:stateless-token:{channel ID}`.
+- The token is kept for 60 seconds less than its lifetime, so about 14 minutes.
+- When LINE answers 401, the cached token is dropped. The next call issues a new one. The call that failed still throws.
+- The token is stored as plain text in the cache. Use a cache store that only your app can read.
+
+You can also issue a token yourself. It uses the `messaging.channel_id` and `messaging.channel_secret` settings, unless you pass your own:
+
+```php
+use Arga\LaravelLine\Facades\LineMessaging;
+
+$token = LineMessaging::issueStatelessChannelAccessToken();
+
+$token->accessToken;
+$token->expiresIn; // seconds
+$token->tokenType; // "Bearer"
+
+$token = LineMessaging::issueStatelessChannelAccessToken('channel-id', 'channel-secret');
+```
+
+Each call issues a new token. It is not cached. A wrong channel ID or secret is a `LineApiException` with status 400. When you pass no ID or secret and the setting is empty, it throws `InvalidConfigurationException`. An empty ID or secret that you pass throws `InvalidArgumentException`.
+
 ### Retry keys
 
 A request can time out after LINE has already accepted it. If you send it again, the user may get the message twice. A retry key prevents this. It is a UUID that you send with `push()`, `multicast()` or `broadcast()`. LINE keeps a retry key for 24 hours.
@@ -760,9 +1025,10 @@ Wrong input throws `InvalidArgumentException` before any request is sent. This h
 - more than 500 multicast recipients, or none,
 - a retry key that is not a UUID,
 - loading seconds outside 5 to 60, or not a multiple of 5,
-- an empty reply token, mark-as-read token, user ID or chat ID.
+- an empty reply token, mark-as-read token, user ID, group ID, room ID, rich menu ID or chat ID,
+- an empty rich menu, an empty image, or an image type that is not `image/png` or `image/jpeg`.
 
-An empty channel access token throws `InvalidConfigurationException`.
+An empty channel access token throws `InvalidConfigurationException`. So does an empty channel ID or channel secret in the `stateless` mode.
 
 When LINE answers with an error, the package throws `LineApiException`. See [Error handling](#error-handling). For the Messaging API, it has one more property, `details`: a list of `['message' => ..., 'property' => ...]`, one for each problem that LINE found. LINE's `message` is in `errorDescription`. The message of the exception lists the details. When you send too many requests, LINE answers with status 429.
 
@@ -810,6 +1076,19 @@ use Arga\LaravelLine\Facades\LineMessaging;
 LineMessaging::shouldReceive('push')
     ->once()
     ->andReturn(new SendResult(requestId: 'request-id'));
+```
+
+In the `stateless` auth mode, the client first asks LINE for a token. Fake that request too, or `Http::fake()` will not match it:
+
+```php
+Http::fake([
+    'api.line.me/oauth2/v3/token' => Http::response([
+        'access_token' => 'stateless-token',
+        'expires_in' => 900,
+        'token_type' => 'Bearer',
+    ]),
+    'api.line.me/v2/bot/*' => Http::response(['sentMessages' => []]),
+]);
 ```
 
 ## Webhooks

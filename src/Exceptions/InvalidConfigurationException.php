@@ -19,4 +19,17 @@ final class InvalidConfigurationException extends InvalidArgumentException imple
             $env,
         ));
     }
+
+    /**
+     * @param  list<string>  $allowed
+     */
+    public static function invalid(string $key, string $given, array $allowed): self
+    {
+        return new self(sprintf(
+            'The LINE setting [laravel-line.%s] must be one of: %s; [%s] given.',
+            $key,
+            implode(', ', $allowed),
+            $given,
+        ));
+    }
 }

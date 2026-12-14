@@ -4,6 +4,33 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.0] - Unreleased
+
+The 2.3 APIs are unchanged. This version adds profiles, rich menus and stateless channel access tokens.
+
+### Added
+
+- `getProfile()`, which returns the `Profile` of a user who added the LINE Official Account as a friend or sent it a message. LINE answers 404 when the user is not a friend, blocked the account, or did not agree to share the profile. It throws `LineApiException`.
+- `getGroupSummary()`, which returns a `GroupSummary` (`groupId`, `groupName`, `pictureUrl`).
+- `getGroupMemberProfile()` and `getRoomMemberProfile()`, which return a `Profile` without `statusMessage` and `language`.
+- `createRichMenu()`, which takes LINE's rich menu object as an array and returns the new rich menu ID.
+- `uploadRichMenuImage()`, which uploads a PNG or JPEG to `api-data.line.me`. Other types throw `InvalidArgumentException`.
+- `getRichMenuList()`, `getRichMenu()` and `deleteRichMenu()`, with the `RichMenu` class (`richMenuId`, `width`, `height`, `selected`, `name`, `chatBarText`, `areas`, `toArray()`).
+- `setDefaultRichMenu()`, `getDefaultRichMenuId()` (`null` when no default is set) and `cancelDefaultRichMenu()`.
+- `linkRichMenuToUser()` and `unlinkRichMenuFromUser()`.
+- `issueStatelessChannelAccessToken()`, which returns a `StatelessAccessToken` (`accessToken`, `expiresIn`, `tokenType`).
+- The `stateless` auth mode. The client issues stateless channel access tokens when it needs them, and keeps each one in the default cache store for 60 seconds less than its lifetime. A 401 from LINE drops the cached token, so the next call issues a new one.
+- The `messaging.auth_mode`, `messaging.channel_id` and `messaging.channel_secret` config keys, and the `LINE_MESSAGING_AUTH_MODE` and `LINE_CHANNEL_ID` env variables. `LINE_CHANNEL_SECRET` is now also read by `messaging.channel_secret`. If it is empty, `webhook.channel_secret` is used.
+- The `AuthMode` enum.
+
+### Changed
+
+- `Profile` has a new optional `language` property. Only `getProfile()` sets it. LINE Login's `profile()` leaves it `null`.
+- `MessagingManager` has new methods. Code that calls it or the `LineMessaging` facade is not affected. A class that implements `MessagingManager` itself must add them.
+- An unknown `messaging.auth_mode` throws `InvalidConfigurationException`.
+- Config files published before 2.4 have none of the new keys, because Laravel merges only the top level. Without `auth_mode`, the client stays in the `static` mode. To use the `stateless` mode, add the three keys to the `messaging` array.
+- The Composer description and keywords now mention rich menus.
+
 ## [2.3.0] - 2026-12-14
 
 The 2.2 APIs are unchanged. This version adds message builders and a notification channel.
@@ -110,6 +137,7 @@ The LINE Login API of 2.0 is unchanged. This version adds the Messaging API clie
 
 Initial release.
 
+[2.4.0]: https://github.com/naingminkhant/laravel-line/compare/2.3.0...2.4.0
 [2.3.0]: https://github.com/naingminkhant/laravel-line/compare/2.2.0...2.3.0
 [2.2.0]: https://github.com/naingminkhant/laravel-line/compare/2.1.0...2.2.0
 [2.1.0]: https://github.com/naingminkhant/laravel-line/compare/2.0.0...2.1.0
