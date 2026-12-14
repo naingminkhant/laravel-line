@@ -53,3 +53,28 @@ it('throws when a value has the wrong type', function (string $key, mixed $value
     ['displayName', ['Brown']],
     ['pictureUrl', 1],
 ])->throws(InvalidArgumentException::class);
+
+it('reads the language', function () {
+    $profile = Profile::fromArray([...profilePayload(), 'language' => 'en']);
+
+    expect($profile->language)->toBe('en');
+});
+
+it('has no language when LINE sends none', function () {
+    expect(Profile::fromArray(profilePayload())->language)->toBeNull();
+});
+
+it('puts the language after the status message', function () {
+    $data = [...profilePayload(), 'language' => 'en'];
+
+    expect(Profile::fromArray($data)->toArray())->toBe($data)
+        ->and(array_keys(Profile::fromArray($data)->toArray()))->toBe(['userId', 'displayName', 'pictureUrl', 'statusMessage', 'language']);
+});
+
+it('leaves out a null language', function () {
+    expect(Profile::fromArray(profilePayload())->toArray())->not->toHaveKey('language');
+});
+
+it('throws when the language has the wrong type', function () {
+    Profile::fromArray([...profilePayload(), 'language' => 1]);
+})->throws(InvalidArgumentException::class);
