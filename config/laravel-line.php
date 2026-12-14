@@ -53,10 +53,23 @@ return [
     | different channel from LINE Login. Issue a long-lived token on the
     | channel's "Messaging API" tab in the LINE Developers Console.
     |
+    | With the "stateless" auth mode, the client does not need that token.
+    | It issues stateless tokens (valid for 15 minutes) from the channel ID
+    | and channel secret on the channel's "Basic settings" tab, and keeps
+    | each one in your default cache until shortly before it expires.
+    |
     */
 
     'messaging' => [
         'channel_access_token' => env('LINE_CHANNEL_ACCESS_TOKEN'),
+
+        // "static" sends channel_access_token. "stateless" issues tokens from the channel ID and secret.
+        'auth_mode' => env('LINE_MESSAGING_AUTH_MODE', 'static'),
+
+        'channel_id' => env('LINE_CHANNEL_ID'),
+
+        // The same Messaging API channel secret as webhook.channel_secret.
+        'channel_secret' => env('LINE_CHANNEL_SECRET'),
     ],
 
     /*

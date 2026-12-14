@@ -6,16 +6,25 @@ namespace Arga\LaravelLine;
 
 use Arga\LaravelLine\Concerns\HandlesLineResponses;
 use Arga\LaravelLine\Contracts\MessagingManager;
+use Arga\LaravelLine\Data\GroupSummary;
 use Arga\LaravelLine\Data\MessageQuota;
+use Arga\LaravelLine\Data\Profile;
 use Arga\LaravelLine\Data\QuotaConsumption;
+use Arga\LaravelLine\Data\RichMenu;
 use Arga\LaravelLine\Data\SendResult;
+use Arga\LaravelLine\Data\StatelessAccessToken;
+use Arga\LaravelLine\Enums\AuthMode;
 use Arga\LaravelLine\Exceptions\InvalidConfigurationException;
 use Arga\LaravelLine\Messages\Message;
+use GuzzleHttp\Promise\PromiseInterface;
+use Illuminate\Contracts\Cache\Repository as Cache;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
+use LogicException;
 
 /**
  * LINE Messaging API client on top of Laravel's HTTP client, so Http::fake() works in tests.
@@ -29,20 +38,44 @@ class MessagingService implements MessagingManager
 
     public const string API_URL = 'https://api.line.me';
 
+    /** The host for large content, such as rich menu images. */
+    public const string DATA_API_URL = 'https://api-data.line.me';
+
     /** The most messages LINE accepts in one request. */
     public const int MAX_MESSAGES = 5;
 
     /** The most user IDs LINE accepts in one multicast request. */
     public const int MAX_MULTICAST_RECIPIENTS = 500;
 
+    /** The image types LINE accepts for a rich menu. */
+    private const array RICH_MENU_IMAGE_TYPES = ['image/png', 'image/jpeg'];
+
+    /** A cached stateless token is dropped this many seconds before it expires, so no request carries an expired one. */
+    private const int STATELESS_TOKEN_BUFFER = 60;
+
     /**
-     * @param  string|null  $channelAccessToken  The channel access token of the Messaging API channel.
+     * @param  string|null  $channelAccessToken  The long-lived channel access token of the Messaging API channel.
+     *                                           Used in the static auth mode.
      * @param  int  $timeout  HTTP timeout in seconds.
+     * @param  string|null  $channelId  The channel ID of the Messaging API channel. Used to issue stateless tokens.
+     * @param  string|null  $channelSecret  The channel secret of the Messaging API channel. Used to issue stateless tokens.
+     * @param  AuthMode  $authMode  Static sends $channelAccessToken. Stateless issues tokens and keeps them in $cache.
+     * @param  Cache|null  $cache  Where stateless tokens are kept. Needed in the stateless auth mode.
+     *
+     * @throws InvalidArgumentException When the auth mode is stateless and there is no cache.
      */
     public function __construct(
         private readonly ?string $channelAccessToken = null,
         private readonly int $timeout = 10,
-    ) {}
+        private readonly ?string $channelId = null,
+        private readonly ?string $channelSecret = null,
+        private readonly AuthMode $authMode = AuthMode::Static,
+        private readonly ?Cache $cache = null,
+    ) {
+        if ($authMode === AuthMode::Stateless && $cache === null) {
+            throw new InvalidArgumentException('The stateless auth mode needs a cache to keep the token in.');
+        }
+    }
 
     public function reply(string $replyToken, array $messages, bool $notificationDisabled = false): SendResult
     {
@@ -120,8 +153,166 @@ class MessagingService implements MessagingManager
         return Str::uuid()->toString();
     }
 
+    public function getProfile(string $userId): Profile
+    {
+        return $this->parse($this->getJson('/v2/bot/profile/'.$this->segment($userId, 'user ID')), Profile::fromArray(...));
+    }
+
+    public function getGroupSummary(string $groupId): GroupSummary
+    {
+        $path = sprintf('/v2/bot/group/%s/summary', $this->segment($groupId, 'group ID'));
+
+        return $this->parse($this->getJson($path), GroupSummary::fromArray(...));
+    }
+
+    public function getGroupMemberProfile(string $groupId, string $userId): Profile
+    {
+        $path = sprintf(
+            '/v2/bot/group/%s/member/%s',
+            $this->segment($groupId, 'group ID'),
+            $this->segment($userId, 'user ID'),
+        );
+
+        return $this->parse($this->getJson($path), Profile::fromArray(...));
+    }
+
+    public function getRoomMemberProfile(string $roomId, string $userId): Profile
+    {
+        $path = sprintf(
+            '/v2/bot/room/%s/member/%s',
+            $this->segment($roomId, 'room ID'),
+            $this->segment($userId, 'user ID'),
+        );
+
+        return $this->parse($this->getJson($path), Profile::fromArray(...));
+    }
+
+    public function createRichMenu(array $richMenu): string
+    {
+        if ($richMenu === []) {
+            throw new InvalidArgumentException('The rich menu must not be empty.');
+        }
+
+        return $this->parse($this->postJson('/v2/bot/richmenu', $richMenu), self::richMenuId(...));
+    }
+
+    public function uploadRichMenuImage(string $richMenuId, string $imageContents, string $contentType = 'image/png'): void
+    {
+        $url = sprintf('%s/v2/bot/richmenu/%s/content', self::DATA_API_URL, $this->segment($richMenuId, 'rich menu ID'));
+
+        if ($imageContents === '') {
+            throw new InvalidArgumentException('The rich menu image must not be empty.');
+        }
+
+        $type = strtolower(trim($contentType));
+
+        if (! in_array($type, self::RICH_MENU_IMAGE_TYPES, true)) {
+            throw new InvalidArgumentException(sprintf(
+                'The rich menu image must be image/png or image/jpeg; [%s] given.',
+                $contentType,
+            ));
+        }
+
+        // The full URL, so the image goes to api-data.line.me and not to the base URL.
+        $this->ensureSuccessful($this->respond($this->http()->withBody($imageContents, $type)->post($url)));
+    }
+
+    public function getRichMenuList(): array
+    {
+        return $this->parse($this->getJson('/v2/bot/richmenu/list'), static function (array $data): array {
+            $richMenus = [];
+
+            foreach (Arr::array($data, 'richmenus') as $richMenu) {
+                if (! is_array($richMenu)) {
+                    throw new InvalidArgumentException('Each rich menu must be a JSON object.');
+                }
+
+                $richMenus[] = RichMenu::fromArray($richMenu);
+            }
+
+            return $richMenus;
+        });
+    }
+
+    public function getRichMenu(string $richMenuId): RichMenu
+    {
+        $path = '/v2/bot/richmenu/'.$this->segment($richMenuId, 'rich menu ID');
+
+        return $this->parse($this->getJson($path), RichMenu::fromArray(...));
+    }
+
+    public function deleteRichMenu(string $richMenuId): void
+    {
+        $this->ensureSuccessful($this->deleteJson('/v2/bot/richmenu/'.$this->segment($richMenuId, 'rich menu ID')));
+    }
+
+    public function setDefaultRichMenu(string $richMenuId): void
+    {
+        $this->ensureSuccessful($this->postEmpty('/v2/bot/user/all/richmenu/'.$this->segment($richMenuId, 'rich menu ID')));
+    }
+
+    public function getDefaultRichMenuId(): ?string
+    {
+        $response = $this->getJson('/v2/bot/user/all/richmenu');
+
+        // LINE answers 404 when no default rich menu is set.
+        if ($response->status() === 404) {
+            return null;
+        }
+
+        return $this->parse($response, self::richMenuId(...));
+    }
+
+    public function cancelDefaultRichMenu(): void
+    {
+        $this->ensureSuccessful($this->deleteJson('/v2/bot/user/all/richmenu'));
+    }
+
+    public function linkRichMenuToUser(string $userId, string $richMenuId): void
+    {
+        $path = sprintf(
+            '/v2/bot/user/%s/richmenu/%s',
+            $this->segment($userId, 'user ID'),
+            $this->segment($richMenuId, 'rich menu ID'),
+        );
+
+        $this->ensureSuccessful($this->postEmpty($path));
+    }
+
+    public function unlinkRichMenuFromUser(string $userId): void
+    {
+        $this->ensureSuccessful($this->deleteJson(sprintf('/v2/bot/user/%s/richmenu', $this->segment($userId, 'user ID'))));
+    }
+
+    public function issueStatelessChannelAccessToken(?string $clientId = null, ?string $clientSecret = null): StatelessAccessToken
+    {
+        $clientId ??= $this->channelId
+            ?? throw InvalidConfigurationException::missing('messaging.channel_id', 'LINE_CHANNEL_ID');
+        $clientSecret ??= $this->channelSecret
+            ?? throw InvalidConfigurationException::missing('messaging.channel_secret', 'LINE_CHANNEL_SECRET');
+
+        $this->requireValue($clientId, 'channel ID');
+        $this->requireValue($clientSecret, 'channel secret');
+
+        // Not through http(): this request has no channel access token, and in the stateless
+        // auth mode http() calls this method to get one.
+        $response = $this->sent(Http::baseUrl(self::API_URL)
+            ->acceptJson()
+            ->asForm()
+            ->timeout($this->timeout)
+            ->post('/oauth2/v3/token', [
+                'grant_type' => 'client_credentials',
+                'client_id' => $clientId,
+                'client_secret' => $clientSecret,
+            ]));
+
+        return $this->parse($response, StatelessAccessToken::fromArray(...));
+    }
+
     /**
      * The request every Messaging API call starts from. Override it to add retries, a proxy and so on.
+     *
+     * The request that issues a stateless channel access token does not use it.
      */
     protected function http(): PendingRequest
     {
@@ -174,12 +365,39 @@ class MessagingService implements MessagingManager
      */
     private function postJson(string $path, array $payload, array $headers = []): Response
     {
-        return $this->sent($this->http()->withHeaders($headers)->post($path, $payload));
+        return $this->respond($this->http()->withHeaders($headers)->post($path, $payload));
+    }
+
+    /**
+     * A POST without a body, like LINE's examples for the rich menu endpoints.
+     */
+    private function postEmpty(string $path): Response
+    {
+        return $this->respond($this->http()->send('POST', $path));
     }
 
     private function getJson(string $path): Response
     {
-        return $this->sent($this->http()->get($path));
+        return $this->respond($this->http()->get($path));
+    }
+
+    private function deleteJson(string $path): Response
+    {
+        return $this->respond($this->http()->delete($path));
+    }
+
+    /**
+     * In the stateless auth mode, a 401 means LINE refused the cached token. Drop it, so the next call issues a new one.
+     */
+    private function respond(Response|PromiseInterface $response): Response
+    {
+        $response = $this->sent($response);
+
+        if ($response->status() === 401 && $this->authMode === AuthMode::Stateless) {
+            $this->tokenCache()->forget($this->tokenCacheKey());
+        }
+
+        return $response;
     }
 
     /**
@@ -249,10 +467,67 @@ class MessagingService implements MessagingManager
         }
     }
 
+    /**
+     * An ID checked and encoded for use in a URL path.
+     */
+    private function segment(string $id, string $name): string
+    {
+        $this->requireValue($id, $name);
+
+        return rawurlencode($id);
+    }
+
     private function channelAccessToken(): string
     {
+        if ($this->authMode === AuthMode::Stateless) {
+            return $this->statelessToken();
+        }
+
         return $this->channelAccessToken
             ?? throw InvalidConfigurationException::missing('messaging.channel_access_token', 'LINE_CHANNEL_ACCESS_TOKEN');
+    }
+
+    /**
+     * The cached stateless token, or a new one. A new token is kept until shortly before it expires.
+     */
+    private function statelessToken(): string
+    {
+        $key = $this->tokenCacheKey();
+        $cached = $this->tokenCache()->get($key);
+
+        if (is_string($cached) && $cached !== '') {
+            return $cached;
+        }
+
+        $token = $this->issueStatelessChannelAccessToken();
+        $seconds = $token->expiresIn - self::STATELESS_TOKEN_BUFFER;
+
+        if ($seconds > 0) {
+            $this->tokenCache()->put($key, $token->accessToken, $seconds);
+        }
+
+        return $token->accessToken;
+    }
+
+    private function tokenCache(): Cache
+    {
+        return $this->cache ?? throw new LogicException('The stateless auth mode needs a cache to keep the token in.');
+    }
+
+    private function tokenCacheKey(): string
+    {
+        $channelId = $this->channelId
+            ?? throw InvalidConfigurationException::missing('messaging.channel_id', 'LINE_CHANNEL_ID');
+
+        return 'laravel-line:stateless-token:'.$channelId;
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $data
+     */
+    private static function richMenuId(array $data): string
+    {
+        return Arr::string($data, 'richMenuId');
     }
 
     private static function header(Response $response, string $name): ?string

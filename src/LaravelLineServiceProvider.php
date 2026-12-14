@@ -6,11 +6,14 @@ namespace Arga\LaravelLine;
 
 use Arga\LaravelLine\Contracts\LineManager;
 use Arga\LaravelLine\Contracts\MessagingManager;
+use Arga\LaravelLine\Enums\AuthMode;
 use Arga\LaravelLine\Enums\Scope;
+use Arga\LaravelLine\Exceptions\InvalidConfigurationException;
 use Arga\LaravelLine\Http\Controllers\LineWebhookController;
 use Arga\LaravelLine\Http\Middleware\VerifyLineWebhookSignature;
 use Arga\LaravelLine\Notifications\LineChannel;
 use Arga\LaravelLine\Webhook\SignatureValidator;
+use Illuminate\Contracts\Cache\Repository as CacheRepository;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Foundation\Application;
@@ -44,10 +47,18 @@ class LaravelLineServiceProvider extends ServiceProvider
 
         $this->app->singleton(MessagingManager::class, static function (Application $app): MessagingService {
             $config = $app->make(Repository::class);
+            $authMode = self::authMode($config->get('laravel-line.messaging.auth_mode'));
 
             return new MessagingService(
                 channelAccessToken: self::string($config->get('laravel-line.messaging.channel_access_token')),
                 timeout: self::timeout($config->get('laravel-line.timeout')),
+                channelId: self::string($config->get('laravel-line.messaging.channel_id')),
+                // A config file published before 2.4 has no messaging.channel_secret. The webhook
+                // secret is the same Messaging API channel secret.
+                channelSecret: self::string($config->get('laravel-line.messaging.channel_secret'))
+                    ?? self::string($config->get('laravel-line.webhook.channel_secret')),
+                authMode: $authMode,
+                cache: $authMode === AuthMode::Stateless ? $app->make(CacheRepository::class) : null,
             );
         });
 
@@ -109,6 +120,28 @@ class LaravelLineServiceProvider extends ServiceProvider
         $scopes = is_iterable($value) ? Scope::normalize($value) : [];
 
         return $scopes !== [] ? $scopes : [Scope::Profile->value, Scope::OpenId->value, Scope::Email->value];
+    }
+
+    /**
+     * The Messaging API auth mode. Empty (or missing, in a config file published before 2.4) means static.
+     */
+    private static function authMode(mixed $value): AuthMode
+    {
+        if ($value instanceof AuthMode) {
+            return $value;
+        }
+
+        if ($value === null || (is_string($value) && trim($value) === '')) {
+            return AuthMode::Static;
+        }
+
+        $mode = is_string($value) ? strtolower(trim($value)) : get_debug_type($value);
+
+        return AuthMode::tryFrom($mode) ?? throw InvalidConfigurationException::invalid(
+            'messaging.auth_mode',
+            $mode,
+            array_map(static fn (AuthMode $case): string => $case->value, AuthMode::cases()),
+        );
     }
 
     /**

@@ -1,6 +1,6 @@
 {
     "name": "arga/laravel-line",
-    "description": "LINE Login (OAuth 2.1 and OpenID Connect), LINE Messaging API, webhooks and notifications for Laravel.",
+    "description": "LINE Login (OAuth 2.1 and OpenID Connect), LINE Messaging API, rich menus, webhooks and notifications for Laravel.",
     "keywords": [
         "arga",
         "laravel",
@@ -15,6 +15,7 @@
         "notifications",
         "oauth2",
         "openid-connect",
+        "rich-menu",
         "social-login",
         "webhook"
     ],
